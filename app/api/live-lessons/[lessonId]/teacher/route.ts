@@ -37,7 +37,7 @@ export async function GET(
   }
 
   const taskRows = await Task.find({ _id: { $in: lesson.taskIds } })
-    .select("title prompt contentBlocks type options explanation +correctAnswer")
+    .select("title prompt contentBlocks type options iframeCode iframeHeightPx explanation +correctAnswer")
     .lean();
   const tasksById = new Map(
     taskRows.map((task) => [task._id.toString(), task]),
@@ -52,6 +52,8 @@ export async function GET(
       contentBlocks: sanitizeTaskContentBlocks(task.contentBlocks),
       type: task.type,
       options: task.options,
+      iframeCode: task.iframeCode,
+      iframeHeightPx: task.iframeHeightPx,
       correctAnswer: task.correctAnswer,
       explanation: task.explanation,
     }];

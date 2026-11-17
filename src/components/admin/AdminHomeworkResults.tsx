@@ -8,7 +8,7 @@ import { RoleGate } from "@/src/components/app/RoleGate";
 import { Button } from "@/src/components/ui/Button";
 import { Card } from "@/src/components/ui/Card";
 import { TaskContent } from "@/src/components/tasks/TaskContent";
-import { TaskOptionContent } from "@/src/components/tasks/TaskOptionContent";
+import { TaskAnswerSummary } from "@/src/components/tasks/TaskAnswerSummary";
 import { requestJson } from "@/src/lib/client-api";
 import type { TaskContentBlock, TaskOption, TaskType } from "@/src/models/Task";
 
@@ -33,6 +33,8 @@ interface ResultTask {
   type: TaskType;
   options: TaskOption[];
   correctAnswer: unknown;
+  iframeCode?: string;
+  iframeHeightPx?: number;
   explanation?: string;
   submissions: HomeworkSubmissionRow[];
 }
@@ -50,28 +52,25 @@ interface ResultData {
 function AnswerContent({
   answer,
   task,
+  correct = false,
 }: {
   answer: unknown;
   task: ResultTask;
+  correct?: boolean;
 }) {
-  const values = Array.isArray(answer) ? answer : [answer];
-
   return (
-    <span className="flex flex-wrap items-center gap-2">
-      {values.map((value, index) => {
-        const option =
-          typeof value === "string"
-            ? task.options.find((item) => item.id === value)
-            : undefined;
-
-        return (
-          <span key={index} className="inline-flex min-w-0 items-center gap-2">
-            {index > 0 && <span>→</span>}
-            {option ? <TaskOptionContent option={option} /> : String(value)}
-          </span>
-        );
-      })}
-    </span>
+    <TaskAnswerSummary
+      answer={answer}
+      type={task.type}
+      options={task.options}
+      iframe={
+        task.iframeCode
+          ? { code: task.iframeCode, heightPx: task.iframeHeightPx, title: task.title }
+          : null
+      }
+      iframeMode={correct ? "inline" : "button"}
+      iframeLabel={correct ? "Həll" : "Cavab"}
+    />
   );
 }
 
@@ -220,7 +219,7 @@ function AdminHomeworkResultsContent({
             <div className="mt-5 rounded-xl bg-success-50 p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-success-600">Düzgün cavab</p>
               <div className="mt-1 font-semibold text-success-600">
-                <AnswerContent answer={task.correctAnswer} task={task} />
+                <AnswerContent answer={task.correctAnswer} task={task} correct />
               </div>
               {task.explanation && <p className="mt-2 text-sm text-foreground">{task.explanation}</p>}
             </div>

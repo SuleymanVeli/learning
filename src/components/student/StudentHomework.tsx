@@ -11,8 +11,14 @@ import { TaskOptionContent } from "@/src/components/tasks/TaskOptionContent";
 import { ScoreLeaderboard } from "@/src/components/student/ScoreLeaderboard";
 import { StudentGroupTabs } from "@/src/components/student/StudentGroupTabs";
 import { VideoExplanation } from "@/src/components/student/VideoExplanation";
+import {
+  SpecialAnswerField,
+  isSpecialAnswerType,
+} from "@/src/components/tasks/SpecialAnswerField";
+import { TaskAnswerSummary } from "@/src/components/tasks/TaskAnswerSummary";
 import { requestJson } from "@/src/lib/client-api";
-import type { TaskContentBlock, TaskOption } from "@/src/models/Task";
+import { answerForSubmit, isAnswerReady } from "@/src/lib/task-answer";
+import type { TaskContentBlock, TaskOption, TaskType } from "@/src/models/Task";
 
 interface AssignmentSummary {
   _id: string;
@@ -33,8 +39,10 @@ interface HomeworkTask {
   title: string;
   prompt: string;
   contentBlocks: TaskContentBlock[];
-  type: "single_choice" | "multiple_choice" | "drag_drop" | "short_answer";
+  type: TaskType;
   options: TaskOption[];
+  iframeCode?: string;
+  iframeHeightPx?: number;
   videoExplanationUrl?: string;
   retryAllowed: boolean;
   submission: {
@@ -112,24 +120,18 @@ function SubmissionAnswer({
   answer: unknown;
   task: HomeworkTask;
 }) {
-  const values = Array.isArray(answer) ? answer : [answer];
-
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      {values.map((value, index) => {
-        const option =
-          typeof value === "string"
-            ? task.options.find((item) => item.id === value)
-            : undefined;
-
-        return (
-          <span key={index} className="inline-flex min-w-0 items-center gap-2">
-            {index > 0 && <span>,</span>}
-            {option ? <TaskOptionContent option={option} /> : String(value)}
-          </span>
-        );
-      })}
-    </span>
+    <TaskAnswerSummary
+      answer={answer}
+      type={task.type}
+      options={task.options}
+      iframe={
+        task.iframeCode
+          ? { code: task.iframeCode, heightPx: task.iframeHeightPx, title: task.title }
+          : null
+      }
+      iframeLabel="Cavab"
+    />
   );
 }
 
@@ -357,7 +359,10 @@ function StudentHomeworkContent({
         submission: NonNullable<HomeworkTask["submission"]>;
       }>(`/api/assignments/${details.assignment.id}`, {
         method: "POST",
-        body: JSON.stringify({ taskId: task._id, answer }),
+        body: JSON.stringify({
+          taskId: task._id,
+          answer: answerForSubmit(task.type, answer, task.options),
+        }),
       });
       setDetails((current) =>
         current
@@ -592,10 +597,10 @@ function StudentHomeworkContent({
                 <p className="font-extrabold">
                   {task.submission.isCorrect ? "Cavab düzgündür." : "Səhv cavabdır."}
                 </p>
-                <p className="mt-1 text-sm">
+                <div className="mt-1 text-sm">
                   Seçdiyin cavab:{" "}
                   <SubmissionAnswer answer={task.submission.answer} task={task} />
-                </p>
+                </div>
               </div>
             ) : details.assignment.deadlinePassed && !task.retryAllowed ? (
               <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-muted">
@@ -611,53 +616,13 @@ function StudentHomeworkContent({
                     maxLength={2000}
                     required
                   />
-                ) : task.type === "drag_drop" ? (
-                  <fieldset className="space-y-3">
-                    <legend className="text-sm font-medium">
-                      Cavab ardıcıllığını qurmaq üçün variantlara sıra ilə toxun
-                    </legend>
-                    <div
-                      className={
-                        task.options.some((option) => option.imageUrl)
-                          ? "grid grid-cols-2 gap-2"
-                          : "grid gap-2 sm:grid-cols-2"
-                      }
-                    >
-                      {task.options.map((option) => {
-                        const selected = Array.isArray(answer) ? answer : [];
-                        const index = selected.indexOf(option.id);
-                        return (
-                          <button
-                            key={option.id}
-                            type="button"
-                            aria-pressed={index !== -1}
-                            onClick={() =>
-                              setAnswer(
-                                index === -1
-                                  ? [...selected, option.id]
-                                  : selected.filter((id) => id !== option.id),
-                              )
-                            }
-                            className={`student-answer-option min-h-14 w-full rounded-2xl border-2 px-4 py-3 text-left text-sm font-bold transition ${
-                              index !== -1 ? "is-selected" : ""
-                            }`}
-                          >
-                            {index !== -1 && (
-                              <span className="student-answer-order mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full text-xs font-bold">
-                                {index + 1}
-                              </span>
-                            )}
-                            <TaskOptionContent option={option} />
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {Array.isArray(answer) && answer.length > 0 && (
-                      <Button type="button" variant="outline" size="sm" className="student-flat-button" onClick={() => setAnswer([])}>
-                        Seçimi sıfırla
-                      </Button>
-                    )}
-                  </fieldset>
+                ) : isSpecialAnswerType(task.type) ? (
+                  <SpecialAnswerField
+                    task={task}
+                    answer={answer}
+                    onChange={setAnswer}
+                    disabled={saving}
+                  />
                 ) : (
                   <fieldset className="space-y-2">
                     <legend className="mb-2 font-medium">
@@ -731,7 +696,7 @@ function StudentHomeworkContent({
                   form={`homework-answer-${task._id}`}
                   size="sm"
                   className="student-flat-button h-10 w-full px-2"
-                  disabled={saving || (Array.isArray(answer) ? !answer.length : !answer.trim())}
+                  disabled={saving || !isAnswerReady(task.type, answer, task.options)}
                 >
                   {saving ? "Göndərilir..." : "Təsdiqlə"}
                 </Button>

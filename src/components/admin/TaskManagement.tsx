@@ -22,10 +22,27 @@ import { Select } from "@/src/components/ui/Select";
 import { TaskContentEditor } from "@/src/components/admin/TaskContentEditor";
 import { TaskOptionEditor } from "@/src/components/admin/TaskOptionEditor";
 import { BulkTaskModal } from "@/src/components/admin/BulkTaskModal";
+import {
+  MatchingOptionsEditor,
+  defaultMatchingOptions,
+} from "@/src/components/admin/MatchingOptionsEditor";
+import { InteractiveTaskEditor } from "@/src/components/admin/InteractiveTaskEditor";
+import {
+  SpecialAnswerField,
+  isSpecialAnswerType,
+} from "@/src/components/tasks/SpecialAnswerField";
 import { TaskContent } from "@/src/components/tasks/TaskContent";
 import { TaskOptionContent } from "@/src/components/tasks/TaskOptionContent";
 import { requestJson } from "@/src/lib/client-api";
-import type { TaskContentBlock, TaskOption } from "@/src/models/Task";
+import {
+  INTERACTIVE_DEFAULT_HEIGHT_PX,
+  INTERACTIVE_MAX_CORRECT_ANSWERS,
+  emptyAnswer,
+  encodeMatchPair,
+  matchPairsMap,
+  type DraftAnswer,
+} from "@/src/lib/task-answer";
+import type { TaskContentBlock, TaskOption, TaskType } from "@/src/models/Task";
 
 interface QuizOption {
   id: string;
@@ -40,6 +57,8 @@ interface TaskItem {
   type: TaskType;
   options: TaskOption[];
   correctAnswer: string | string[];
+  iframeCode?: string;
+  iframeHeightPx?: number;
   explanation?: string;
   videoExplanationId?: string;
   videoExplanations?: {
@@ -62,7 +81,14 @@ interface TeacherOption {
   name: string;
 }
 
-type TaskType = "single_choice" | "multiple_choice" | "drag_drop" | "short_answer";
+interface TaskFormExtras {
+  matchingOptions: TaskOption[];
+  matchPairs: Record<string, string>;
+  iframeCode: string;
+  iframeHeightPx: number;
+  interactiveAnswers: string[];
+}
+
 type TaskModal =
   | { type: "create"; quizId?: string }
   | { type: "edit"; task: TaskItem };
@@ -192,21 +218,33 @@ function TaskManagementContent({
     taskType: TaskType,
     contentBlocks: TaskContentBlock[],
     optionDrafts: TaskOption[],
+    extras: TaskFormExtras,
   ) {
     event.preventDefault();
     if (!modal) return;
     const form = new FormData(event.currentTarget);
+    const isMatching = taskType === "matching";
+    const isInteractive = taskType === "interactive";
     const options =
-      taskType === "short_answer"
+      taskType === "short_answer" || isInteractive
         ? []
-        : optionDrafts
+        : (isMatching ? extras.matchingOptions : optionDrafts)
             .map((option) => ({
               ...option,
               text: option.text.trim(),
             }))
             .filter((option) => option.text || option.imageUrl);
-    if (
+    if (isMatching) {
+      if (
+        options.filter((option) => option.side === "left").length < 2 ||
+        options.filter((option) => option.side === "right").length < 2
+      ) {
+        setError("Hər sütunda ən azı iki mətn və ya şəkil variantı daxil edin.");
+        return;
+      }
+    } else if (
       taskType !== "short_answer" &&
+      !isInteractive &&
       (options.length < 2 ||
         options.some((option) => !option.text && !option.imageUrl))
     ) {
@@ -214,7 +252,55 @@ function TaskManagementContent({
       return;
     }
     let correctAnswer: string | string[];
-    if (taskType === "short_answer") {
+    if (isMatching) {
+      const left = options.filter((option) => option.side === "left");
+      const rightIds = new Set(
+        options
+          .filter((option) => option.side === "right")
+          .map((option) => option.id),
+      );
+      const usedRight = new Set<string>();
+      for (const option of left) {
+        const rightId = extras.matchPairs[option.id];
+        if (!rightId || !rightIds.has(rightId) || usedRight.has(rightId)) {
+          setError("Hər sol variant üçün fərqli sağ variant seçin.");
+          return;
+        }
+        usedRight.add(rightId);
+      }
+      correctAnswer = left.map((option) =>
+        encodeMatchPair(option.id, extras.matchPairs[option.id]),
+      );
+    } else if (isInteractive) {
+      if (!extras.iframeCode.trim()) {
+        setError("İnteraktiv sahənin HTML kodunu daxil edin.");
+        return;
+      }
+      if (
+        !Number.isInteger(extras.iframeHeightPx) ||
+        extras.iframeHeightPx < 100 ||
+        extras.iframeHeightPx > 3000
+      ) {
+        setError("İnteraktiv sahənin hündürlüyü 100-3000 px olmalıdır.");
+        return;
+      }
+      const answers = extras.interactiveAnswers
+        .map((value) => value.trim())
+        .filter(Boolean);
+      if (answers.length === 0) {
+        setError(
+          "Ən azı bir düzgün cavab daxil edin (ön baxışda cavab verib “Düzgün cavab kimi əlavə et” düyməsindən istifadə edə bilərsiniz).",
+        );
+        return;
+      }
+      if (answers.length > INTERACTIVE_MAX_CORRECT_ANSWERS) {
+        setError(
+          `Ən çox ${INTERACTIVE_MAX_CORRECT_ANSWERS} düzgün cavab əlavə etmək olar.`,
+        );
+        return;
+      }
+      correctAnswer = answers;
+    } else if (taskType === "short_answer") {
       correctAnswer = String(form.get("correctText") ?? "").trim();
       if (!correctAnswer) {
         setError("Düzgün yazılı cavabı daxil edin.");
@@ -312,6 +398,12 @@ function TaskManagementContent({
             type: taskType,
             options,
             correctAnswer,
+            ...(isInteractive
+              ? {
+                  iframeCode: extras.iframeCode,
+                  iframeHeightPx: extras.iframeHeightPx,
+                }
+              : {}),
             explanation:
               modal.type === "edit" ? modal.task.explanation ?? "" : "",
             ...(canManageTeachers
@@ -684,7 +776,9 @@ function TaskManagementContent({
           const correctAnswer =
             task.type === "multiple_choice" || task.type === "drag_drop"
               ? correctAnswers
-              : task.type === "short_answer"
+              : task.type === "short_answer" ||
+                  task.type === "matching" ||
+                  task.type === "interactive"
                 ? task.correctAnswer
                 : correctAnswers[0] ?? "";
           await requestJson(`/api/tasks/${task._id}`, {
@@ -699,6 +793,8 @@ function TaskManagementContent({
               type: task.type,
               options,
               correctAnswer,
+              iframeCode: task.iframeCode,
+              iframeHeightPx: task.iframeHeightPx,
               explanation: task.explanation,
               ...(canManageTeachers
                 ? {
@@ -897,10 +993,20 @@ function TaskPreviewModal({
                   disabled
                   aria-label="Şagirdin yazılı cavab sahəsi"
                 />
+              ) : task.type === "matching" || task.type === "interactive" ? (
+                <SpecialAnswerField
+                  task={{ ...task, options }}
+                  answer={
+                    task.type === "matching" && Array.isArray(task.correctAnswer)
+                      ? task.correctAnswer
+                      : ""
+                  }
+                  disabled={task.type === "matching"}
+                />
               ) : task.type === "drag_drop" ? (
                 <fieldset className="space-y-3">
                   <legend className="text-sm font-medium">
-                    Cavab ardıcıllığını qurmaq üçün variantlara sıra ilə toxun
+                    Variantların ölçülərini dəyişin; düzgün ardıcıllığı aşağıda göstərin
                   </legend>
                   <div
                     className={
@@ -1045,8 +1151,16 @@ function StudentTaskViewModal({
   task: TaskItem | null;
   onClose: () => void;
 }) {
-  const [answer, setAnswer] = useState<string | string[]>(() => {
+  const [answer, setAnswer] = useState<DraftAnswer>(() => {
     if (!task) return "";
+    if (task.type === "interactive") return "";
+    if (task.type === "matching") {
+      return Array.isArray(task.correctAnswer)
+        ? task.correctAnswer.filter(
+            (pair): pair is string => typeof pair === "string",
+          )
+        : [];
+    }
     if (task.type === "short_answer") {
       return typeof task.correctAnswer === "string" ? task.correctAnswer : "";
     }
@@ -1071,9 +1185,7 @@ function StudentTaskViewModal({
   const [showClearButton, setShowClearButton] = useState(true);
   function clearAnswer() {
     if (!task) return;
-    setAnswer(
-      task.type === "multiple_choice" || task.type === "drag_drop" ? [] : "",
-    );
+    setAnswer(emptyAnswer(task.type));
     setShowClearButton(false);
   }
 
@@ -1138,13 +1250,10 @@ function StudentTaskViewModal({
                     </button>
                   )}
                 </div>
-              ) : task.type === "drag_drop" ? (
-                <fieldset className="space-y-3">
-                  <legend className="flex items-center justify-between gap-3 text-sm font-medium">
-                    <span>
-                      Cavab ardıcıllığını qurmaq üçün variantlara sıra ilə toxun
-                    </span>
-                    {showClearButton && (
+              ) : isSpecialAnswerType(task.type) ? (
+                <div className="space-y-2">
+                  {showClearButton && task.type !== "interactive" && (
+                    <div className="flex justify-end">
                       <button
                         type="button"
                         onClick={clearAnswer}
@@ -1152,38 +1261,14 @@ function StudentTaskViewModal({
                       >
                         Təmizlə
                       </button>
-                    )}
-                  </legend>
-                  <div
-                    className={
-                      task.options.some((option) => option.imageUrl)
-                        ? "grid grid-cols-2 gap-2"
-                        : "grid gap-2 sm:grid-cols-2"
-                    }
-                  >
-                    {task.options.map((option) => {
-                      const index = selectedIds.indexOf(option.id);
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          aria-pressed={index !== -1}
-                          onClick={() => selectOption(option.id)}
-                          className={`student-answer-option min-h-14 w-full rounded-2xl border-2 px-4 py-3 text-left text-sm font-bold transition ${
-                            index !== -1 ? "is-selected" : ""
-                          }`}
-                        >
-                          {index !== -1 && (
-                            <span className="student-answer-order mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full text-xs font-bold">
-                              {index + 1}
-                            </span>
-                          )}
-                          <TaskOptionContent option={option} />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </fieldset>
+                    </div>
+                  )}
+                  <SpecialAnswerField
+                    task={task}
+                    answer={answer}
+                    onChange={setAnswer}
+                  />
+                </div>
               ) : (
                 <fieldset className="space-y-2">
                   <legend className="mb-2 flex items-center justify-between gap-3 font-medium">
@@ -1312,9 +1397,35 @@ function TaskFormModal({
     type: TaskType,
     contentBlocks: TaskContentBlock[],
     options: TaskOption[],
+    extras: TaskFormExtras,
   ) => void;
 }) {
   const task = modal?.type === "edit" ? modal.task : null;
+  const [matchingOptions, setMatchingOptions] = useState<TaskOption[]>(() =>
+    task?.type === "matching" && task.options.length
+      ? task.options.map((option) => ({ ...option }))
+      : defaultMatchingOptions(),
+  );
+  const [matchPairs, setMatchPairs] = useState<Record<string, string>>(() =>
+    task?.type === "matching"
+      ? Object.fromEntries(matchPairsMap(task.correctAnswer))
+      : {},
+  );
+  const [iframeCode, setIframeCode] = useState(
+    task?.type === "interactive" ? task.iframeCode ?? "" : "",
+  );
+  const [iframeHeightPx, setIframeHeightPx] = useState(
+    task?.type === "interactive"
+      ? task.iframeHeightPx ?? INTERACTIVE_DEFAULT_HEIGHT_PX
+      : INTERACTIVE_DEFAULT_HEIGHT_PX,
+  );
+  const [interactiveAnswers, setInteractiveAnswers] = useState<string[]>(() => {
+    if (task?.type !== "interactive") return [""];
+    const values = (
+      Array.isArray(task.correctAnswer) ? task.correctAnswer : [task.correctAnswer]
+    ).filter((value): value is string => typeof value === "string");
+    return values.length ? values : [""];
+  });
   const [taskType, setTaskType] = useState<TaskType>(
     task?.type ?? "single_choice",
   );
@@ -1325,7 +1436,7 @@ function TaskFormModal({
   );
 
   const [options, setOptions] = useState<TaskOption[]>(() =>
-    task?.options.length
+    task?.options.length && task.type !== "matching"
       ? task.options.map((option) => ({ ...option }))
       : [
           { id: "option-1", text: "" },
@@ -1335,7 +1446,14 @@ function TaskFormModal({
         ],
   );
   const [correctOptions, setCorrectOptions] = useState<string[]>(() => {
-    if (!task || task.type === "short_answer") return [];
+    if (
+      !task ||
+      task.type === "short_answer" ||
+      task.type === "matching" ||
+      task.type === "interactive"
+    ) {
+      return [];
+    }
     return Array.isArray(task.correctAnswer)
       ? task.correctAnswer.filter(
           (answer): answer is string => typeof answer === "string",
@@ -1366,7 +1484,15 @@ function TaskFormModal({
         <form
           key={task?._id ?? "new"}
           className="space-y-4"
-          onSubmit={(event) => onSubmit(event, taskType, contentBlocks, options)}
+          onSubmit={(event) =>
+            onSubmit(event, taskType, contentBlocks, options, {
+              matchingOptions,
+              matchPairs,
+              iframeCode,
+              iframeHeightPx,
+              interactiveAnswers,
+            })
+          }
         >
           {error && <InlineNotice message={error} isError />}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -1407,7 +1533,9 @@ function TaskFormModal({
           >
             <option value="single_choice">Bir düzgün cavab</option>
             <option value="multiple_choice">Bir neçə düzgün cavab</option>
-            <option value="drag_drop">Ardıcıllıq qur</option>
+            <option value="drag_drop">Ardıcıllıq qur (sürüşdür)</option>
+            <option value="matching">Uyğunlaşdırma (xətlə birləşdir)</option>
+            <option value="interactive">İnteraktiv (HTML/iframe)</option>
             <option value="short_answer">Yazılı cavab</option>
           </Select>
           {taskType === "short_answer" ? (
@@ -1417,6 +1545,24 @@ function TaskFormModal({
               defaultValue={shortAnswer}
               maxLength={2000}
               required
+            />
+          ) : taskType === "matching" ? (
+            <MatchingOptionsEditor
+              options={matchingOptions}
+              pairs={matchPairs}
+              disabled={saving}
+              onOptionsChange={setMatchingOptions}
+              onPairsChange={setMatchPairs}
+            />
+          ) : taskType === "interactive" ? (
+            <InteractiveTaskEditor
+              code={iframeCode}
+              heightPx={iframeHeightPx}
+              correctAnswers={interactiveAnswers}
+              disabled={saving}
+              onCodeChange={setIframeCode}
+              onHeightChange={setIframeHeightPx}
+              onCorrectAnswersChange={setInteractiveAnswers}
             />
           ) : (
             <fieldset className="space-y-3">

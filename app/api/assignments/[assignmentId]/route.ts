@@ -63,8 +63,8 @@ export async function GET(
     Task.find({ _id: { $in: assignment.taskIds } })
       .select(
         isAdmin
-          ? "title prompt contentBlocks type options explanation videoExplanationId +correctAnswer"
-          : "title prompt contentBlocks type options videoExplanationId createdBy",
+          ? "title prompt contentBlocks type options iframeCode iframeHeightPx explanation videoExplanationId +correctAnswer"
+          : "title prompt contentBlocks type options iframeCode iframeHeightPx videoExplanationId createdBy",
       )
       .lean(),
     HomeworkSubmission.find({
@@ -343,9 +343,7 @@ export async function POST(
     !isValidAnswer(
       body.answer,
       task.type,
-      new Set(
-        task.options.map((option: { id: string }) => option.id),
-      ),
+      task.options,
     )
   ) {
     return jsonError("Cavab formatı tapşırıq üçün uyğun deyil.", 400);

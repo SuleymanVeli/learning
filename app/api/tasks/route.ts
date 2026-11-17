@@ -144,6 +144,8 @@ export async function POST(request: Request) {
     contentBlocks: taskData.contentBlocks,
     type: taskData.type,
     options: taskData.options,
+    iframeCode: taskData.iframeCode,
+    iframeHeightPx: taskData.iframeHeightPx,
     correctAnswer: taskData.correctAnswer,
     explanation: taskData.explanation,
     difficulty: taskData.difficulty,

@@ -1,10 +1,13 @@
 import mongoose, { Schema, type Document, type Types } from "mongoose";
+import { INTERACTIVE_CODE_MAX_LENGTH } from "@/src/lib/task-answer";
 
 export const TASK_TYPES = [
   "single_choice",
   "multiple_choice",
   "drag_drop",
   "short_answer",
+  "matching",
+  "interactive",
 ] as const;
 
 export type TaskType = (typeof TASK_TYPES)[number];
@@ -15,6 +18,8 @@ export interface TaskOption {
   imageUrl?: string;
   imageWidthPx?: number;
   imageHeightPx?: number;
+  /** Yalnız "matching" tipində: variantın hansı sütunda olduğu. */
+  side?: "left" | "right";
 }
 
 export type TaskContentBlock =
@@ -34,6 +39,9 @@ export interface TaskDocument extends Document {
   type: TaskType;
   options: TaskOption[];
   correctAnswer: unknown;
+  /** Yalnız "interactive" tipində: iframe daxilində göstəriləcək tam HTML/JS kodu. */
+  iframeCode?: string;
+  iframeHeightPx?: number;
   explanation?: string;
   videoExplanationId?: string;
   difficulty: "easy" | "medium" | "hard";
@@ -73,6 +81,7 @@ const taskSchema = new Schema<TaskDocument>(
             imageUrl: { type: String, maxlength: 2048 },
             imageWidthPx: { type: Number, min: 1, max: 4096 },
             imageHeightPx: { type: Number, min: 1, max: 4096 },
+            side: { type: String, enum: ["left", "right"] },
           },
           { _id: false },
         ),
@@ -80,6 +89,8 @@ const taskSchema = new Schema<TaskDocument>(
       default: [],
     },
     correctAnswer: { type: Schema.Types.Mixed, required: true, select: false },
+    iframeCode: { type: String, maxlength: INTERACTIVE_CODE_MAX_LENGTH },
+    iframeHeightPx: { type: Number, min: 100, max: 3000 },
     explanation: { type: String, trim: true, maxlength: 5000, select: false },
     videoExplanationId: { type: String, trim: true, maxlength: 36 },
     difficulty: {

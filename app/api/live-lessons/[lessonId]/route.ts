@@ -144,7 +144,7 @@ export async function GET(
   });
 
   const tasks = await Task.find({ _id: { $in: lesson.taskIds } })
-    .select("title prompt contentBlocks type options")
+    .select("title prompt contentBlocks type options iframeCode iframeHeightPx")
     .lean();
   const taskById = new Map(
     tasks.map((task: TaskDocument) => [task._id.toString(), task]),
@@ -167,6 +167,8 @@ export async function GET(
             contentBlocks: sanitizeTaskContentBlocks(task.contentBlocks),
             type: task.type,
             options: task.options,
+            iframeCode: task.iframeCode,
+            iframeHeightPx: task.iframeHeightPx,
           }
         : title;
     return [shared];

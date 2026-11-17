@@ -33,7 +33,13 @@ const DEFAULT_TASKS_JSON = JSON.stringify(
 interface TaskSummary {
   _id: string;
   title: string;
-  type: "single_choice" | "multiple_choice" | "drag_drop" | "short_answer";
+  type:
+    | "single_choice"
+    | "multiple_choice"
+    | "drag_drop"
+    | "short_answer"
+    | "matching"
+    | "interactive";
   difficulty: "easy" | "medium" | "hard";
 }
 
@@ -796,6 +802,8 @@ function typeLabel(type: TaskSummary["type"]) {
     multiple_choice: "Çox cavab",
     drag_drop: "Ardıcıllıq",
     short_answer: "Yazılı cavab",
+    matching: "Uyğunlaşdırma",
+    interactive: "İnteraktiv",
   }[type];
 }
 

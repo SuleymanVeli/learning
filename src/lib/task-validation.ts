@@ -2,6 +2,17 @@ import mongoose from "mongoose";
 import { isNonEmptyString } from "@/src/lib/api";
 import { sanitizeTaskHtml } from "@/src/lib/task-content-html";
 import {
+  dedupeInteractiveAnswers,
+  isValidMatchingAnswer,
+} from "@/src/lib/quiz";
+import {
+  INTERACTIVE_ANSWER_MAX_LENGTH,
+  INTERACTIVE_CODE_MAX_LENGTH,
+  INTERACTIVE_DEFAULT_HEIGHT_PX,
+  INTERACTIVE_MAX_CORRECT_ANSWERS,
+  isValidMatchOptionId,
+} from "@/src/lib/task-answer";
+import {
   TASK_TYPES,
   type TaskContentBlock,
   type TaskOption,
@@ -19,6 +30,10 @@ function parseOptions(value: unknown): TaskOption[] | null {
       !isNonEmptyString(option.id) ||
       ("text" in option && typeof option.text !== "string") ||
       ("imageUrl" in option && typeof option.imageUrl !== "string") ||
+      ("side" in option &&
+        option.side !== undefined &&
+        option.side !== "left" &&
+        option.side !== "right") ||
       ("imageWidthPx" in option &&
         (typeof option.imageWidthPx !== "number" ||
           !Number.isInteger(option.imageWidthPx) ||
@@ -44,9 +59,14 @@ function parseOptions(value: unknown): TaskOption[] | null {
     ) {
       return null;
     }
+    const side =
+      "side" in option && (option.side === "left" || option.side === "right")
+        ? option.side
+        : undefined;
     options.push({
       id: option.id.trim(),
       text,
+      ...(side ? { side } : {}),
       ...(imageUrl
         ? {
             imageUrl,
@@ -92,6 +112,8 @@ interface ParsedTask {
   type: TaskType;
   options: TaskOption[];
   correctAnswer: unknown;
+  iframeCode: string | undefined;
+  iframeHeightPx: number | undefined;
   explanation: string | undefined;
   videoExplanationId: string | undefined;
   difficulty: "easy" | "medium" | "hard";
@@ -218,8 +240,84 @@ export function parseTask(
     return { error: "Tapşırığın mətn hissəsi 10 000 simvoldan uzun ola bilməz." };
   }
 
-  const options = parseOptions(body.options ?? []);
-  if (!options) return { error: "Cavab variantlarının formatı yanlışdır." };
+  const parsedOptions = parseOptions(body.options ?? []);
+  if (!parsedOptions) return { error: "Cavab variantlarının formatı yanlışdır." };
+  let options: TaskOption[] =
+    body.type === "matching"
+      ? parsedOptions
+      : parsedOptions.map((option) => {
+          const copy = { ...option };
+          delete copy.side;
+          return copy;
+        });
+  let iframeCode: string | undefined;
+  let iframeHeightPx: number | undefined;
+  let interactiveAnswers: string[] = [];
+  if (body.type === "matching") {
+    const left = options.filter((option) => option.side === "left");
+    const right = options.filter((option) => option.side === "right");
+    if (left.length + right.length !== options.length) {
+      return { error: "Hər variantın sol və ya sağ sütuna aid olduğu göstərilməlidir." };
+    }
+    if (left.length < 2 || right.length < 2) {
+      return { error: "Uyğunlaşdırmada hər sütunda ən azı iki variant olmalıdır." };
+    }
+    if (left.length > 12 || right.length > 12) {
+      return { error: "Uyğunlaşdırmada hər sütunda ən çox 12 variant ola bilər." };
+    }
+    if (!options.every((option) => isValidMatchOptionId(option.id))) {
+      return { error: "Variant identifikatorunda \"->\" işarəsi ola bilməz." };
+    }
+    if (!isValidMatchingAnswer(body.correctAnswer, options, true)) {
+      return {
+        error:
+          "Hər sol variant fərqli bir sağ variantla birləşdirilməlidir.",
+      };
+    }
+  }
+  if (body.type === "interactive") {
+    options = [];
+    if (
+      typeof body.iframeCode !== "string" ||
+      body.iframeCode.trim().length === 0 ||
+      body.iframeCode.length > INTERACTIVE_CODE_MAX_LENGTH
+    ) {
+      return {
+        error: `İnteraktiv tapşırığın HTML kodu boş ola bilməz (maksimum ${INTERACTIVE_CODE_MAX_LENGTH.toLocaleString("az-AZ")} simvol).`,
+      };
+    }
+    iframeCode = body.iframeCode;
+    if (body.iframeHeightPx === undefined || body.iframeHeightPx === null) {
+      iframeHeightPx = INTERACTIVE_DEFAULT_HEIGHT_PX;
+    } else if (
+      typeof body.iframeHeightPx !== "number" ||
+      !Number.isInteger(body.iframeHeightPx) ||
+      body.iframeHeightPx < 100 ||
+      body.iframeHeightPx > 3000
+    ) {
+      return { error: "İnteraktiv sahənin hündürlüyü 100-3000 px olmalıdır." };
+    } else {
+      iframeHeightPx = body.iframeHeightPx;
+    }
+    const rawAnswers = Array.isArray(body.correctAnswer)
+      ? body.correctAnswer
+      : [body.correctAnswer];
+    if (
+      rawAnswers.length === 0 ||
+      rawAnswers.length > INTERACTIVE_MAX_CORRECT_ANSWERS ||
+      !rawAnswers.every(
+        (value: unknown) =>
+          typeof value === "string" &&
+          value.trim().length > 0 &&
+          value.length <= INTERACTIVE_ANSWER_MAX_LENGTH,
+      )
+    ) {
+      return {
+        error: `İnteraktiv tapşırığın 1-${INTERACTIVE_MAX_CORRECT_ANSWERS} düzgün cavabı olmalıdır, hər biri 1-${INTERACTIVE_ANSWER_MAX_LENGTH} simvol.`,
+      };
+    }
+    interactiveAnswers = dedupeInteractiveAnswers(rawAnswers as string[]);
+  }
   if (
     (body.type === "single_choice" || body.type === "multiple_choice") &&
     options.length < 2
@@ -290,7 +388,10 @@ export function parseTask(
       contentBlocks,
       type: body.type as TaskType,
       options,
-      correctAnswer: body.correctAnswer,
+      correctAnswer:
+        body.type === "interactive" ? interactiveAnswers : body.correctAnswer,
+      iframeCode,
+      iframeHeightPx,
       explanation:
         typeof body.explanation === "string"
           ? body.explanation.trim()

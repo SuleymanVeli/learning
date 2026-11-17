@@ -52,6 +52,8 @@ export async function PATCH(
   task.contentBlocks = taskData.contentBlocks;
   task.type = taskData.type;
   task.options = taskData.options;
+  task.iframeCode = taskData.iframeCode;
+  task.iframeHeightPx = taskData.iframeHeightPx;
   task.correctAnswer = taskData.correctAnswer;
   task.explanation = taskData.explanation;
   task.difficulty = taskData.difficulty;

@@ -14,18 +14,28 @@ import {
   ScoreLeaderboard,
   type ScoreLeaderboardEntry,
 } from "@/src/components/student/ScoreLeaderboard";
+import {
+  SpecialAnswerField,
+  isSpecialAnswerType,
+} from "@/src/components/tasks/SpecialAnswerField";
+import { TaskAnswerSummary } from "@/src/components/tasks/TaskAnswerSummary";
 import { requestJson } from "@/src/lib/client-api";
-import type { TaskContentBlock, TaskOption } from "@/src/models/Task";
-
-type TaskKind = "single_choice" | "multiple_choice" | "drag_drop" | "short_answer";
+import {
+  answerForSubmit,
+  isAnswerReady,
+  type DraftAnswer,
+} from "@/src/lib/task-answer";
+import type { TaskContentBlock, TaskOption, TaskType } from "@/src/models/Task";
 
 interface LessonTask {
   _id: string;
   title: string;
   prompt?: string;
   contentBlocks?: TaskContentBlock[];
-  type?: TaskKind;
+  type?: TaskType;
   options?: TaskOption[];
+  iframeCode?: string;
+  iframeHeightPx?: number;
 }
 
 interface LessonData {
@@ -96,7 +106,7 @@ function LiveLessonDetailContent({
   const [reopened, setReopened] = useState(false);
   const [submissionsRevealed, setSubmissionsRevealed] = useState(false);
   const [selectedTab, setSelectedTab] = useState(0);
-  const [answer, setAnswer] = useState<string | string[]>("");
+  const [answers, setAnswers] = useState<Record<string, DraftAnswer>>({});
   const [minutes, setMinutes] = useState(2);
   const [remaining, setRemaining] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -164,6 +174,21 @@ function LiveLessonDetailContent({
 
   const secondsRemaining = lesson?.endsAt ? remaining : 0;
   const activeTask = lesson?.tabs[lesson.activeTaskIndex] ?? null;
+  // Cavab qaralamaları suala görə saxlanılır ki, müəllim sualı dəyişəndə
+  // əvvəlki sualın cavabı yeni suala keçməsin.
+  const answerTaskId = activeTask?._id ?? "";
+  const answer: DraftAnswer = answers[answerTaskId] ?? "";
+  const setAnswer = useCallback(
+    (next: DraftAnswer | ((current: DraftAnswer) => DraftAnswer)) => {
+      if (!answerTaskId) return;
+      setAnswers((current) => ({
+        ...current,
+        [answerTaskId]:
+          typeof next === "function" ? next(current[answerTaskId] ?? "") : next,
+      }));
+    },
+    [answerTaskId],
+  );
   const displayedTask =
     role === "admin" ? lesson?.tabs[selectedTab] ?? null : activeTask;
   const hasImageOptions =
@@ -172,6 +197,7 @@ function LiveLessonDetailContent({
     displayedTask?.type && displayedTask.options
       ? {
           ...displayedTask,
+          type: displayedTask.type,
           prompt: displayedTask.prompt ?? "",
           contentBlocks: displayedTask.contentBlocks ?? [],
           options: displayedTask.options ?? [],
@@ -248,7 +274,11 @@ function LiveLessonDetailContent({
     try {
       await requestJson(`/api/live-lessons/${lesson.id}/submissions`, {
         method: "POST",
-        body: JSON.stringify({ answer }),
+        body: JSON.stringify({
+          answer: activeTask.type
+            ? answerForSubmit(activeTask.type, answer, activeTask.options ?? [])
+            : answer,
+        }),
       });
       setAnswer("");
       await load();
@@ -467,61 +497,13 @@ function LiveLessonDetailContent({
             <div className={`mt-5 space-y-3 ${
               role === "student" ? "student-live-answers" : ""
             }`}>
-              {readyTask.type === "drag_drop" && role === "student" ? (
-                <fieldset className="space-y-3">
-                  <legend className="text-sm font-medium text-foreground">
-                    Ardıcıllığı qurmaq üçün variantlara sıra ilə toxun
-                  </legend>
-                  <div
-                    className={
-                      hasImageOptions
-                        ? "grid grid-cols-2 gap-2"
-                        : "grid gap-2 sm:grid-cols-2"
-                    }
-                  >
-                    {readyTask.options.map((option) => {
-                      const selected = Array.isArray(answer) ? answer : [];
-                      const position = selected.indexOf(option.id);
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          aria-pressed={position !== -1}
-                          disabled={!canAnswer}
-                          onClick={() =>
-                            setAnswer(
-                              position === -1
-                                ? [...selected, option.id]
-                                : selected.filter((id) => id !== option.id),
-                            )
-                          }
-                          className={`student-live-option min-h-14 w-full rounded-2xl border px-4 py-3 text-left text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-60 ${
-                            position !== -1
-                              ? "bg-violet-100 text-violet-800 shadow-violet-200"
-                              : "bg-white text-slate-700 shadow-slate-200/70 hover:bg-sky-50"
-                          }`}
-                        >
-                          {position !== -1 && (
-                            <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">
-                              {position + 1}
-                            </span>
-                          )}
-                          <TaskOptionContent option={option} />
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {Array.isArray(answer) && answer.length > 0 && canAnswer && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setAnswer([])}
-                    >
-                      Seçimi sıfırla
-                    </Button>
-                  )}
-                </fieldset>
+              {isSpecialAnswerType(readyTask.type) ? (
+                <SpecialAnswerField
+                  task={readyTask}
+                  answer={role === "student" ? answer : []}
+                  onChange={role === "student" ? setAnswer : undefined}
+                  disabled={role === "student" ? !canAnswer : false}
+                />
               ) : readyTask.type !== "short_answer" ? (
                 <div
                   className={
@@ -591,7 +573,11 @@ function LiveLessonDetailContent({
                   className={role === "student" ? "student-action-button" : ""}
                   disabled={
                     saving ||
-                    (Array.isArray(answer) ? !answer.length : !answer.trim())
+                    !isAnswerReady(
+                      readyTask.type,
+                      answer,
+                      readyTask.options,
+                    )
                   }
                 >
                   {saving ? "Göndərilir..." : "Cavabı təsdiqlə"}
@@ -781,6 +767,25 @@ function AnswerDisplay({
   answer: unknown;
   task: LessonTask | null;
 }) {
+  if (isSpecialAnswerType(task?.type)) {
+    return (
+      <span className="min-w-0 text-sm">
+        <TaskAnswerSummary
+          answer={answer}
+          type={task?.type}
+          options={task?.options ?? []}
+          compact
+          iframe={
+            task?.iframeCode
+              ? { code: task.iframeCode, heightPx: task.iframeHeightPx, title: task.title }
+              : null
+          }
+          iframeMode="button"
+          iframeLabel="Cavab"
+        />
+      </span>
+    );
+  }
   const values = Array.isArray(answer) ? answer : [answer];
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm">

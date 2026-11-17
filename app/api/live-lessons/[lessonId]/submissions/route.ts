@@ -239,9 +239,7 @@ export async function POST(
     !isValidAnswer(
       body.answer,
       task.type,
-      new Set(
-        task.options.map((option: { id: string }) => option.id),
-      ),
+      task.options,
     )
   ) {
     return jsonError("Cavab formatı tapşırıq üçün uyğun deyil.", 400);

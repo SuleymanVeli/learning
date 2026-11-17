@@ -60,6 +60,8 @@ export async function POST(
       contentBlocks: task.contentBlocks,
       type: task.type,
       options: task.options,
+      iframeCode: task.iframeCode,
+      iframeHeightPx: task.iframeHeightPx,
       correctAnswer: task.correctAnswer,
       explanation: task.explanation,
       difficulty: task.difficulty,

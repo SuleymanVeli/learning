@@ -6,6 +6,13 @@ import { TaskContent } from "@/src/components/tasks/TaskContent";
 import { requestJson } from "@/src/lib/client-api";
 import { Button } from "@/src/components/ui/Button";
 import { TaskOptionContent } from "@/src/components/tasks/TaskOptionContent";
+import { SpecialAnswerField } from "@/src/components/tasks/SpecialAnswerField";
+import { TaskAnswerSummary } from "@/src/components/tasks/TaskAnswerSummary";
+import { InteractiveAnswerView } from "@/src/components/tasks/InteractiveAnswerView";
+import {
+  interactiveAnswerList,
+  usesInteractiveDefaultData,
+} from "@/src/lib/task-answer";
 import type { TaskContentBlock, TaskOption, TaskType } from "@/src/models/Task";
 
 interface TeacherTask {
@@ -15,6 +22,8 @@ interface TeacherTask {
   contentBlocks: TaskContentBlock[];
   type: TaskType;
   options: TaskOption[];
+  iframeCode?: string;
+  iframeHeightPx?: number;
   correctAnswer: unknown;
   explanation?: string;
 }
@@ -123,7 +132,43 @@ function TeacherWindowContent({ lessonId }: { lessonId: string }) {
                   contentBlocks={selectedTask.contentBlocks}
                   prompt={selectedTask.prompt}
                 />
-                {selectedTask.options.length > 0 && (
+                {selectedTask.type === "matching" ? (
+                  <div className="mt-5">
+                    <SpecialAnswerField
+                      key={selectedTask._id}
+                      task={selectedTask}
+                      answer={
+                        Array.isArray(selectedTask.correctAnswer)
+                          ? selectedTask.correctAnswer
+                          : []
+                      }
+                      disabled
+                    />
+                  </div>
+                ) : selectedTask.type === "interactive" ? (
+                  <div className="mt-5">
+                    {usesInteractiveDefaultData(selectedTask.iframeCode) &&
+                    interactiveAnswerList(selectedTask.correctAnswer).length ? (
+                      // Düzgün həll(lər) iframe-in özündə seçilmiş formada.
+                      <InteractiveAnswerView
+                        key={selectedTask._id}
+                        source={{
+                          code: selectedTask.iframeCode ?? "",
+                          heightPx: selectedTask.iframeHeightPx,
+                          title: selectedTask.title,
+                        }}
+                        answers={interactiveAnswerList(selectedTask.correctAnswer)}
+                        label="Düzgün həll"
+                      />
+                    ) : (
+                      <SpecialAnswerField
+                        key={selectedTask._id}
+                        task={selectedTask}
+                        answer=""
+                      />
+                    )}
+                  </div>
+                ) : selectedTask.options.length > 0 && (
                   <div
                     className={`mt-5 ${
                       selectedTask.options.some((option) => option.imageUrl)
@@ -153,9 +198,14 @@ function TeacherWindowContent({ lessonId }: { lessonId: string }) {
                 <p className="text-xs font-semibold uppercase tracking-wide text-success-700">
                   Düzgün cavab
                 </p>
-                <p className="mt-2 text-lg font-bold text-success-700">
-                  {correctAnswerText(selectedTask)}
-                </p>
+                <div className="mt-2 text-lg font-bold text-success-700">
+                  <TaskAnswerSummary
+                    answer={selectedTask.correctAnswer}
+                    type={selectedTask.type}
+                    options={selectedTask.options}
+                    compact
+                  />
+                </div>
               </aside>
             </div>
           ) : (
@@ -170,17 +220,4 @@ function TeacherWindowContent({ lessonId }: { lessonId: string }) {
       )}
     </main>
   );
-}
-
-function correctAnswerText(task: TeacherTask) {
-  const answers = Array.isArray(task.correctAnswer)
-    ? task.correctAnswer
-    : [task.correctAnswer];
-  return answers
-    .map((answer) => {
-      if (typeof answer !== "string") return String(answer);
-      const option = task.options.find((item) => item.id === answer);
-      return option?.text || (option?.imageUrl ? "Şəkil variantı" : answer);
-    })
-    .join(task.type === "drag_drop" ? " → " : ", ");
 }
