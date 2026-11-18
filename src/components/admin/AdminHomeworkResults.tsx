@@ -68,7 +68,6 @@ function AnswerContent({
           ? { code: task.iframeCode, heightPx: task.iframeHeightPx, title: task.title }
           : null
       }
-      iframeMode={correct ? "inline" : "button"}
       iframeLabel={correct ? "Həll" : "Cavab"}
     />
   );
@@ -231,7 +230,9 @@ function AdminHomeworkResultsContent({
                 {task.submissions.map((submission, index) => (
                   <Card
                     key={`${submission.studentId?._id ?? "unknown"}-${submission.submittedAt}`}
-                    className={`flex items-center gap-4 p-4 ${
+                    className={`flex gap-4 p-4 ${
+                      task.type === "interactive" ? "items-start" : "items-center"
+                    } ${
                       submission.isCorrect
                         ? "border-success-100 bg-success-50/50"
                         : submission.retryAllowed

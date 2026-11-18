@@ -22,7 +22,9 @@ import { TaskAnswerSummary } from "@/src/components/tasks/TaskAnswerSummary";
 import { requestJson } from "@/src/lib/client-api";
 import {
   answerForSubmit,
+  interactiveAnswerList,
   isAnswerReady,
+  usesInteractiveDefaultData,
   type DraftAnswer,
 } from "@/src/lib/task-answer";
 import type { TaskContentBlock, TaskOption, TaskType } from "@/src/models/Task";
@@ -204,11 +206,12 @@ function LiveLessonDetailContent({
         }
       : null;
   const isClosed = submissionsRevealed;
-  const ownSubmission = submissions.some((submission) =>
+  const ownSubmissionRow = submissions.find((submission) =>
     typeof submission.studentId === "string"
       ? false
       : submission.studentId._id === user.id,
   );
+  const ownSubmission = Boolean(ownSubmissionRow);
 
   async function runAction(action: string, extras: Record<string, unknown> = {}) {
     setSaving(true);
@@ -280,7 +283,8 @@ function LiveLessonDetailContent({
             : answer,
         }),
       });
-      setAnswer("");
+      // İnteraktiv tapşırıqda göndərilmiş cavab iframe-də görünməyə davam etsin.
+      if (activeTask.type !== "interactive") setAnswer("");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Cavabı göndərmək olmadı.");
@@ -500,7 +504,15 @@ function LiveLessonDetailContent({
               {isSpecialAnswerType(readyTask.type) ? (
                 <SpecialAnswerField
                   task={readyTask}
-                  answer={role === "student" ? answer : []}
+                  answer={
+                    role !== "student"
+                      ? []
+                      : !canAnswer &&
+                          readyTask.type === "interactive" &&
+                          typeof ownSubmissionRow?.answer === "string"
+                        ? ownSubmissionRow.answer
+                        : answer
+                  }
                   onChange={role === "student" ? setAnswer : undefined}
                   disabled={role === "student" ? !canAnswer : false}
                 />
@@ -622,7 +634,7 @@ function LiveLessonDetailContent({
                   return (
                     <li
                       key={submission._id}
-                      className={`flex items-center gap-3 rounded-xl border p-3 ${
+                      className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${
                         submissionsRevealed && submission.isCorrect
                           ? "border-success-100 bg-success-50"
                           : submissionsRevealed
@@ -716,7 +728,7 @@ function LiveLessonDetailContent({
               {submissions.map((submission, index) => (
                 <li
                   key={submission._id}
-                  className={`student-live-result-row flex items-center gap-3 rounded-2xl p-3 ${
+                  className={`student-live-result-row flex flex-wrap items-center gap-3 rounded-2xl p-3 ${
                     isClosed
                       ? submission.isCorrect
                         ? "is-correct"
@@ -767,6 +779,28 @@ function AnswerDisplay({
   answer: unknown;
   task: LessonTask | null;
 }) {
+  if (
+    task?.type === "interactive" &&
+    usesInteractiveDefaultData(task.iframeCode) &&
+    interactiveAnswerList(answer).length
+  ) {
+    // Şagirdin cavabı tapşırığın öz iframe-ində, sətrin altında tam enlə.
+    return (
+      <div className="order-last min-w-0 basis-full">
+        <TaskAnswerSummary
+          answer={answer}
+          type="interactive"
+          options={[]}
+          iframe={{
+            code: task.iframeCode ?? "",
+            heightPx: task.iframeHeightPx,
+            title: task.title,
+          }}
+          iframeLabel="Cavab"
+        />
+      </div>
+    );
+  }
   if (isSpecialAnswerType(task?.type)) {
     return (
       <span className="min-w-0 text-sm">
@@ -775,13 +809,6 @@ function AnswerDisplay({
           type={task?.type}
           options={task?.options ?? []}
           compact
-          iframe={
-            task?.iframeCode
-              ? { code: task.iframeCode, heightPx: task.iframeHeightPx, title: task.title }
-              : null
-          }
-          iframeMode="button"
-          iframeLabel="Cavab"
         />
       </span>
     );

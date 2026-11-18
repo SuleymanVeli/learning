@@ -118,6 +118,7 @@ export function emptyAnswer(type: TaskType): DraftAnswer {
  *
  *   const DEFAULT_DATA = __DEFAULT_DATA__;   // null və ya cavabın JSON dəyəri
  *   const RAW = "__DEFAULT_DATA__";          // dırnaq içində: cavabın xam mətni
+ *                                            // (cavab yoxdursa "null" mətni)
  */
 export const INTERACTIVE_DEFAULT_DATA_PLACEHOLDER = "__DEFAULT_DATA__";
 
@@ -147,7 +148,8 @@ export function injectInteractiveDefaultData(
       value = raw;
     }
   }
-  const quotedLiteral = toScriptLiteral(raw);
+  // Cavab yoxdursa "null": JSON.parse("__DEFAULT_DATA__") kodu qırmasın.
+  const quotedLiteral = toScriptLiteral(raw || "null");
   const valueLiteral = toScriptLiteral(value);
   const placeholder = INTERACTIVE_DEFAULT_DATA_PLACEHOLDER;
   // split/join: əvəzetmə mətnindəki "$&" kimi ifadələr şərh olunmasın.

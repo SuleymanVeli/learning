@@ -171,7 +171,8 @@ export function InteractiveTaskEditor({
             açılanda cavabla əvəz olunur: cavab yoxdursa <code>null</code>, varsa
             cavabın JSON dəyəri (JSON deyilsə, mətn). Dırnaq içində
             (<code>{`"__DEFAULT_DATA__"`}</code>) yazsanız, cavabın xam mətni
-            gəlir. Bununla şagirdin qaralaması bərpa olunur, nəticələrdə və
+            gəlir (cavab yoxdursa <code>{`"null"`}</code>, ona görə{" "}
+            <code>{`JSON.parse("__DEFAULT_DATA__")`}</code> həmişə işləyir). Bununla şagirdin qaralaması bərpa olunur, nəticələrdə və
             müəllim pəncərəsində isə göndərilmiş və düzgün cavablar iframe-in
             özündə seçilmiş formada göstərilir. Kodu elə yazın ki,{" "}
             <code>DEFAULT_DATA</code> verildikdə ekranı həmin vəziyyətə gətirsin.

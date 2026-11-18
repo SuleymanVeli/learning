@@ -3,7 +3,10 @@
 import { InteractiveTaskFrame } from "@/src/components/tasks/InteractiveTaskFrame";
 import { MatchingAnswer } from "@/src/components/tasks/MatchingAnswer";
 import { SortableAnswer } from "@/src/components/tasks/SortableAnswer";
-import type { DraftAnswer } from "@/src/lib/task-answer";
+import {
+  usesInteractiveDefaultData,
+  type DraftAnswer,
+} from "@/src/lib/task-answer";
 import type { TaskOption, TaskType } from "@/src/models/Task";
 
 export interface SpecialAnswerTask {
@@ -67,7 +70,13 @@ export function SpecialAnswerField({
     return task.iframeCode ? (
       <div className="space-y-2">
         <InteractiveTaskFrame
-          key={task._id}
+          // Yalnız baxış rejimində cavab dəyişəndə iframe yenidən açılır,
+          // cavab verərkən isə şagirdin işi yarımçıq kəsilməsin.
+          key={
+            disabled && usesInteractiveDefaultData(task.iframeCode)
+              ? `${task._id}:view:${String(answer)}`
+              : task._id
+          }
           html={task.iframeCode}
           heightPx={task.iframeHeightPx}
           title={task.title}
