@@ -679,7 +679,7 @@ export default function BebrasTaskPage() {
               <iframe
                 srcDoc={task.iframeCode}
                 title={task.title}
-                className="w-full h-[230px] border-0"
+                className="w-full h-150 min-h-150 border-0"
                 sandbox="allow-scripts"
               />
             </div>

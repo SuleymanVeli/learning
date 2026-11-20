@@ -9,6 +9,9 @@ import {
   usesInteractiveDefaultData,
 } from "@/src/lib/task-answer";
 
+/** İnteraktiv sahə heç vaxt bundan alçaq olmur. */
+const INTERACTIVE_MIN_HEIGHT_PX = 600;
+
 /**
  * Müəllimin yazdığı tam HTML/JS kodunu izolə olunmuş iframe-də göstərir.
  *
@@ -108,6 +111,7 @@ export function InteractiveTaskFrame({
         className="block w-full border-0"
         style={{
           height: `${autoHeight ?? heightPx ?? INTERACTIVE_DEFAULT_HEIGHT_PX}px`,
+          minHeight: `${INTERACTIVE_MIN_HEIGHT_PX}px`,
         }}
       />
       {disabled && (
