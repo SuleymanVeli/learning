@@ -409,9 +409,11 @@ export function GameLeaderboard({
 export function GamePodium({
   entries,
   compact = false,
+  unit = "xal",
 }: {
   entries: GameRankEntry[];
   compact?: boolean;
+  unit?: string;
 }) {
   // 2-ci, 1-ci, 3-cü sırası ilə (ortada qalib).
   const byPlace = [entries[1], entries[0], entries[2]];
@@ -439,7 +441,7 @@ export function GamePodium({
               {entry.name}
             </p>
             <p className="text-xs font-bold tabular-nums text-white/80">
-              {entry.points ?? 0} xal
+              {entry.points ?? 0} {unit}
             </p>
             <div
               className={`mt-2 grid w-full place-items-center rounded-t-2xl font-black text-white shadow-xl ${

@@ -1,24 +1,17 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { DashboardShell } from "@/src/components/app/DashboardShell";
 import { RoleGate } from "@/src/components/app/RoleGate";
-import { Button } from "@/src/components/ui/Button";
 import { Card } from "@/src/components/ui/Card";
-import { Input } from "@/src/components/ui/Input";
-import { TaskContent } from "@/src/components/tasks/TaskContent";
-import { TaskOptionContent } from "@/src/components/tasks/TaskOptionContent";
-import { ScoreLeaderboard } from "@/src/components/student/ScoreLeaderboard";
 import { StudentGroupTabs } from "@/src/components/student/StudentGroupTabs";
-import { VideoExplanation } from "@/src/components/student/VideoExplanation";
 import {
-  SpecialAnswerField,
-  isSpecialAnswerType,
-} from "@/src/components/tasks/SpecialAnswerField";
-import { TaskAnswerSummary } from "@/src/components/tasks/TaskAnswerSummary";
+  HomeworkGameStage,
+  type HomeworkDetails,
+  type HomeworkTask,
+} from "@/src/components/student/HomeworkGameStage";
 import { requestJson } from "@/src/lib/client-api";
-import { answerForSubmit, isAnswerReady } from "@/src/lib/task-answer";
-import type { TaskContentBlock, TaskOption, TaskType } from "@/src/models/Task";
+import { answerForSubmit, type DraftAnswer } from "@/src/lib/task-answer";
 
 interface AssignmentSummary {
   _id: string;
@@ -32,43 +25,6 @@ interface AssignmentSummary {
 interface StudentGroup {
   _id: string;
   name: string;
-}
-
-interface HomeworkTask {
-  _id: string;
-  title: string;
-  prompt: string;
-  contentBlocks: TaskContentBlock[];
-  type: TaskType;
-  options: TaskOption[];
-  iframeCode?: string;
-  iframeHeightPx?: number;
-  videoExplanationUrl?: string;
-  retryAllowed: boolean;
-  submission: {
-    answer: unknown;
-    isCorrect: boolean;
-    submittedAt: string;
-  } | null;
-}
-
-interface HomeworkDetails {
-  assignment: {
-    id: string;
-    title: string;
-    dueAt: string | null;
-    deadlinePassed: boolean;
-  };
-  leaderboard: {
-    studentId: string;
-    name: string;
-    rank: number;
-    answered: number;
-    correct: number;
-    incorrect: number;
-    isCurrentStudent: boolean;
-  }[];
-  tasks: HomeworkTask[];
 }
 
 function assignmentState(assignment: AssignmentSummary) {
@@ -111,28 +67,6 @@ function formatSubmissionAnswer(answer: unknown, task: HomeworkTask): string {
     return option?.text || (option?.imageUrl ? "Şəkil variantı" : value);
   });
   return formatted.filter(Boolean).join(", ") || "—";
-}
-
-function SubmissionAnswer({
-  answer,
-  task,
-}: {
-  answer: unknown;
-  task: HomeworkTask;
-}) {
-  return (
-    <TaskAnswerSummary
-      answer={answer}
-      type={task.type}
-      options={task.options}
-      iframe={
-        task.iframeCode
-          ? { code: task.iframeCode, heightPx: task.iframeHeightPx, title: task.title }
-          : null
-      }
-      iframeLabel="Cavab"
-    />
-  );
 }
 
 function escapeHtml(value: string): string {
@@ -344,14 +278,17 @@ function StudentHomeworkContent({
     loading ||
     (Boolean(selectedId) && details?.assignment.id !== selectedId && !error);
 
-  function setAnswer(value: string | string[]) {
+  function setAnswer(next: DraftAnswer | ((current: DraftAnswer) => DraftAnswer)) {
     if (!answerKey) return;
-    setAnswerDrafts((current) => ({ ...current, [answerKey]: value }));
+    setAnswerDrafts((current) => ({
+      ...current,
+      [answerKey]: typeof next === "function" ? next(current[answerKey] ?? "") : next,
+    }));
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!details || !task) return;
+  async function submit(): Promise<HomeworkTask["submission"]> {
+    if (!details || !task || saving) return null;
+    let submitted: HomeworkTask["submission"] = null;
     setSaving(true);
     setError("");
     try {
@@ -364,6 +301,7 @@ function StudentHomeworkContent({
           answer: answerForSubmit(task.type, answer, task.options),
         }),
       });
+      submitted = result.submission;
       setDetails((current) =>
         current
           ? {
@@ -406,319 +344,122 @@ function StudentHomeworkContent({
     } finally {
       setSaving(false);
     }
+    return submitted;
+  }
+
+  function closeDetails() {
+    setSelectedId("");
+    setDetails(null);
+    setError("");
+  }
+
+  if (selectedId) {
+    return (
+      <HomeworkGameStage
+        details={details?.assignment.id === selectedId ? details : null}
+        loading={detailsLoading}
+        error={error}
+        user={{ name, avatar }}
+        selectedIndex={selectedTaskIndex}
+        setSelectedIndex={setSelectedTaskIndex}
+        answer={answer}
+        setAnswer={setAnswer}
+        saving={saving}
+        onSubmit={submit}
+        onBack={closeDetails}
+      />
+    );
   }
 
   return (
     <DashboardShell name={name} role="student" avatar={avatar}>
-      {!selectedId ? (
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="mt-1 text-3xl font-black sm:text-4xl">Ev tapşırıqları</h1>
-          </div>
-          <span className="rounded-2xl bg-white px-4 py-3 text-sm font-bold text-violet-700 shadow-lg shadow-violet-100">
-            {visibleAssignments.length} tapşırıq
-          </span>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="mt-1 text-3xl font-black sm:text-4xl">Ev tapşırıqları</h1>
         </div>
-      ) : (
-        <div className="mb-5 flex min-w-0 items-center gap-3">
-          <button
-            type="button"
-            aria-label="Tapşırıqlar siyahısına qayıt"
-            className="student-icon-back shrink-0"
-            onClick={() => {
-              setSelectedId("");
-              setDetails(null);
-              setError("");
-            }}
-          >
-            ←
-          </button>
-          <h1 className="min-w-0 truncate text-xl font-black sm:text-2xl">
-            {details?.assignment.title ?? "Ev tapşırığı"}
-          </h1>
-          {details && !detailsLoading && (
-            <ScoreLeaderboard
-              title="Ev tapşırığı sıralaması"
-              entries={details.leaderboard}
-            />
-          )}
-          {/* {details && !detailsLoading && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="student-flat-button ml-auto shrink-0"
-              onClick={() => {
-                setError("");
-                const opened = openHomeworkPdf(
-                  details,
-                  name,
-                  task
-                    ? { taskId: task._id, answer }
-                    : null,
-                );
-                if (!opened) {
-                  setError("PDF yaratmaq üçün brauzerdə yeni pəncərələrə icazə verin.");
-                }
-              }}
-            >
-              <span aria-hidden="true">↓</span>
-              <span className="hidden sm:inline">PDF yüklə</span>
-              <span className="sm:hidden">PDF</span>
-            </Button>
-          )} */}
-        </div>
-      )}
+        <span className="rounded-2xl bg-white px-4 py-3 text-sm font-bold text-violet-700 shadow-lg shadow-violet-100">
+          {visibleAssignments.length} tapşırıq
+        </span>
+      </div>
       {error && <p role="alert" className="mb-4 rounded-xl bg-danger-50 p-3 text-sm text-danger-600">{error}</p>}
-      {!selectedId ? (
-        loading ? (
-          <p className="py-12 text-center text-muted">Tapşırıqlar yüklənir...</p>
-        ) : (
-          <>
-            <StudentGroupTabs
-              groups={groups}
-              selectedGroupId={selectedGroupId}
-              onSelect={setSelectedGroupId}
-              label="Ev tapşırıqlarını qrupa görə süzgəclə"
-            />
-            {visibleAssignments.length ? (
-              <div className="student-homework-list flex flex-col gap-3">
-                {visibleAssignments.map((assignment, index) => {
-                  const state = assignmentState(assignment);
-                  const theme =
-                    assignmentThemes[index % assignmentThemes.length];
-                  const progress = assignment.taskCount
-                    ? Math.min(
-                        100,
-                        (assignment.submittedCount / assignment.taskCount) *
-                          100,
-                      )
-                    : 0;
-                  return (
-                    <button
-                      key={assignment._id}
-                      type="button"
-                      onClick={() => {
-                        setError("");
-                        setDetails(null);
-                        setSelectedTaskIndex(0);
-                        setSelectedId(assignment._id);
-                      }}
-                      className={`student-homework-list-row ${theme.className} group flex w-full items-center gap-3 rounded-3xl px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-300 sm:gap-4 sm:px-5`}
-                    >
-                      <span
-                        className="student-homework-list-icon"
-                        aria-hidden="true"
-                      >
-                        {theme.illustration}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-base font-black text-slate-800 sm:text-lg">
-                          {assignment.title}
-                        </span>
-                        <span className="mt-1 block text-xs font-semibold text-slate-500">
-                          {assignment.submittedCount} / {assignment.taskCount}{" "}
-                          sual
-                          {assignment.dueAt
-                            ? ` · Son tarix ${new Date(assignment.dueAt).toLocaleDateString("az-AZ")}`
-                            : ""}
-                        </span>
-                        <span className="student-homework-list-progress mt-2 block h-1.5 overflow-hidden rounded-full">
-                          <span
-                            className={`block h-full rounded-full transition-all duration-300 ${state.progress}`}
-                            style={{ width: `${progress}%` }}
-                          />
-                        </span>
-                      </span>
-                      <span
-                        className={`student-homework-status shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold ${state.badge}`}
-                      >
-                        <span aria-hidden="true">{state.icon} </span>
-                        {state.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <Card className="student-content-card text-center text-muted">
-                {selectedGroupId
-                  ? "Bu qrupda ev tapşırığı yoxdur."
-                  : "Hazırda ev tapşırığı yoxdur."}
-              </Card>
-            )}
-          </>
-        )
-      ) : detailsLoading ? (
-        <p className="py-12 text-center text-muted">Tapşırıq yüklənir...</p>
-      ) : details && task ? (
+      {loading ? (
+        <p className="py-12 text-center text-muted">Tapşırıqlar yüklənir...</p>
+      ) : (
         <>
-        <Card className="student-content-card student-homework-detail overflow-hidden p-0">
-          <div
-            role="tablist"
-            aria-label="Ev tapşırığının sualları"
-            className="student-question-tabs flex flex-wrap gap-2 px-4 py-4"
-          >
-            {details.tasks.map((item, index) => (
-              <button
-                key={item._id}
-                type="button"
-                role="tab"
-                aria-selected={selectedTaskIndex === index}
-                aria-label={`Sual ${index + 1}${item.submission ? ", tamamlanıb" : ""}`}
-                onClick={() => {
-                  setSelectedTaskIndex(index);
-                }}
-                className={`student-question-tab ${
-                  selectedTaskIndex === index
-                    ? "is-selected"
-                    : item.submission
-                      ? "is-complete"
-                      : ""
-                }`}
-              >
-                {item.submission ? "✓" : index + 1}
-              </button>
-            ))}
-          </div>
-          <div className="student-homework-content">
-            <h3 className="break-words text-xl font-black leading-snug sm:text-2xl">{task.title}</h3>
-            <TaskContent
-              className="task-content-html"
-              contentBlocks={task.contentBlocks}
-              prompt={task.prompt}
-            />
-          </div>
-          <div className="student-homework-answer">
-            {task.submission ? (
-              <div className={`student-homework-result ${
-                task.submission.isCorrect ? "is-correct" : "is-incorrect"
-              }`}>
-                <p className="font-extrabold">
-                  {task.submission.isCorrect ? "Cavab düzgündür." : "Səhv cavabdır."}
-                </p>
-                <div className="mt-1 text-sm">
-                  Seçdiyin cavab:{" "}
-                  <SubmissionAnswer answer={task.submission.answer} task={task} />
-                </div>
-              </div>
-            ) : details.assignment.deadlinePassed && !task.retryAllowed ? (
-              <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-muted">
-                Bu tapşırığın son tarixi bitib və yeni cavab göndərmək mümkün deyil.
-              </p>
-            ) : (
-              <form id={`homework-answer-${task._id}`} className="mt-5 space-y-4" onSubmit={submit}>
-                {task.type === "short_answer" ? (
-                  <Input
-                    label="Cavabın"
-                    value={typeof answer === "string" ? answer : ""}
-                    onChange={(event) => setAnswer(event.currentTarget.value)}
-                    maxLength={2000}
-                    required
-                  />
-                ) : isSpecialAnswerType(task.type) ? (
-                  <SpecialAnswerField
-                    task={task}
-                    answer={answer}
-                    onChange={setAnswer}
-                    disabled={saving}
-                  />
-                ) : (
-                  <fieldset className="space-y-2">
-                    <legend className="mb-2 font-medium">
-                      {task.type === "multiple_choice" ? "Cavabları seç" : "Bir cavab seç"}
-                    </legend>
-                    <div
-                      className={
-                        task.options.some((option) => option.imageUrl)
-                          ? "grid grid-cols-2 gap-2"
-                          : "space-y-2"
-                      }
+          <StudentGroupTabs
+            groups={groups}
+            selectedGroupId={selectedGroupId}
+            onSelect={setSelectedGroupId}
+            label="Ev tapşırıqlarını qrupa görə süzgəclə"
+          />
+          {visibleAssignments.length ? (
+            <div className="student-homework-list flex flex-col gap-3">
+              {visibleAssignments.map((assignment, index) => {
+                const state = assignmentState(assignment);
+                const theme =
+                  assignmentThemes[index % assignmentThemes.length];
+                const progress = assignment.taskCount
+                  ? Math.min(
+                      100,
+                      (assignment.submittedCount / assignment.taskCount) *
+                        100,
+                    )
+                  : 0;
+                return (
+                  <button
+                    key={assignment._id}
+                    type="button"
+                    onClick={() => {
+                      setError("");
+                      setDetails(null);
+                      setSelectedTaskIndex(0);
+                      setSelectedId(assignment._id);
+                    }}
+                    className={`student-homework-list-row ${theme.className} group flex w-full items-center gap-3 rounded-3xl px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-300 sm:gap-4 sm:px-5`}
+                  >
+                    <span
+                      className="student-homework-list-icon"
+                      aria-hidden="true"
                     >
-                    {task.options.map((option) => {
-                      const chosen = Array.isArray(answer)
-                        ? answer.includes(option.id)
-                        : answer === option.id;
-                      return (
-                        <label key={option.id} className={`student-answer-option flex min-h-14 min-w-0 cursor-pointer items-start gap-3 rounded-2xl border-2 px-4 py-3 font-bold transition ${
-                          chosen ? "is-selected" : ""
-                        }`}>
-                          <input
-                            type={task.type === "multiple_choice" ? "checkbox" : "radio"}
-                            name={`homework-${task._id}`}
-                            checked={chosen}
-                            onChange={() => {
-                              if (task.type !== "multiple_choice") {
-                                setAnswer(option.id);
-                                return;
-                              }
-                              const currentIds = Array.isArray(answer) ? answer : [];
-                              setAnswer(
-                                chosen
-                                  ? currentIds.filter((id) => id !== option.id)
-                                  : [...currentIds, option.id],
-                              );
-                            }}
-                            className="h-5 w-5 shrink-0 accent-sky-600"
-                          />
-                          <TaskOptionContent option={option} />
-                        </label>
-                      );
-                    })}
-                    </div>
-                  </fieldset>
-                )}
-              </form>
-            )}
-            {task.videoExplanationUrl && (
-              <VideoExplanation
-                title={task.title}
-                videoUrl={task.videoExplanationUrl}
-              />
-            )}
-            <div className="mt-6 grid grid-cols-3 gap-3">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="student-flat-button h-10 w-full rounded-xl px-2"
-                disabled={selectedTaskIndex === 0}
-                onClick={() => setSelectedTaskIndex((index) => index - 1)}
-              >
-                ← Əvvəlki
-              </Button>
-              {task.submission ||
-              (details.assignment.deadlinePassed && !task.retryAllowed) ? (
-                <span aria-hidden="true" />
-              ) : (
-                <Button
-                  type="submit"
-                  form={`homework-answer-${task._id}`}
-                  size="sm"
-                  className="student-flat-button h-10 w-full px-2"
-                  disabled={saving || !isAnswerReady(task.type, answer, task.options)}
-                >
-                  {saving ? "Göndərilir..." : "Təsdiqlə"}
-                </Button>
-              )}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="student-flat-button h-10 w-full rounded-xl px-2"
-                disabled={selectedTaskIndex >= details.tasks.length - 1}
-                onClick={() => setSelectedTaskIndex((index) => index + 1)}
-              >
-                Növbəti →
-              </Button>
+                      {theme.illustration}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-base font-black text-slate-800 sm:text-lg">
+                        {assignment.title}
+                      </span>
+                      <span className="mt-1 block text-xs font-semibold text-slate-500">
+                        {assignment.submittedCount} / {assignment.taskCount}{" "}
+                        sual
+                        {assignment.dueAt
+                          ? ` · Son tarix ${new Date(assignment.dueAt).toLocaleDateString("az-AZ")}`
+                          : ""}
+                      </span>
+                      <span className="student-homework-list-progress mt-2 block h-1.5 overflow-hidden rounded-full">
+                        <span
+                          className={`block h-full rounded-full transition-all duration-300 ${state.progress}`}
+                          style={{ width: `${progress}%` }}
+                        />
+                      </span>
+                    </span>
+                    <span
+                      className={`student-homework-status shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold ${state.badge}`}
+                    >
+                      <span aria-hidden="true">{state.icon} </span>
+                      {state.label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </div>
-        </Card>
+          ) : (
+            <Card className="student-content-card text-center text-muted">
+              {selectedGroupId
+                ? "Bu qrupda ev tapşırığı yoxdur."
+                : "Hazırda ev tapşırığı yoxdur."}
+            </Card>
+          )}
         </>
-      ) : selectedId && error ? (
-        <Card className="text-center text-muted">Tapşırığı açmaq mümkün olmadı. Yenidən cəhd et.</Card>
-      ) : null}
-      
+      )}
     </DashboardShell>
   );
 }

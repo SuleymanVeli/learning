@@ -80,7 +80,7 @@ export async function GET(
       isActive: true,
       approvalStatus: "approved",
     })
-      .select("_id name")
+      .select("_id name avatar")
       .lean(),
     rosterIds.length
       ? HomeworkSubmission.find({
@@ -131,6 +131,7 @@ export async function GET(
     .map((student) => ({
       studentId: student._id.toString(),
       name: student.name,
+      avatar: student.avatar,
       ...(leaderboardStats.get(student._id.toString()) ?? {
         answered: 0,
         correct: 0,
