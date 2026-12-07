@@ -1,13 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Trophy } from "lucide-react";
 import { Button } from "@/src/components/ui/Button";
 import { Modal } from "@/src/components/ui/Modal";
+import { RankBadge } from "@/src/components/game/GameKit";
 
 export interface ScoreLeaderboardEntry {
   studentId: string;
   name: string;
+  avatar?: string;
   rank: number;
+  /** Canlı oyunda sürətə görə toplanmış xal; ev tapşırığında olmaya bilər. */
+  points?: number;
+  lastPoints?: number;
   answered: number;
   correct: number;
   incorrect: number;
@@ -19,13 +25,13 @@ export function ScoreLeaderboard({
   description = "Düzgün cavab çox, səhv cavab az olduqca sıralamada yüksəlirsən.",
   entries = [],
   loadEntries,
-  buttonLabel = "🏆 Sıralama",
+  buttonLabel = "Sıralama",
 }: {
   title: string;
   description?: string;
   entries?: ScoreLeaderboardEntry[];
   loadEntries?: () => Promise<ScoreLeaderboardEntry[]>;
-  buttonLabel?: string;
+  buttonLabel?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [loadedLeaderboard, setLoadedLeaderboard] =
@@ -33,6 +39,7 @@ export function ScoreLeaderboard({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const leaderboard = loadedLeaderboard ?? entries;
+  const showPoints = leaderboard.some((entry) => typeof entry.points === "number");
 
   async function openLeaderboard() {
     setOpen(true);
@@ -61,7 +68,10 @@ export function ScoreLeaderboard({
         className="shrink-0"
         onClick={() => void openLeaderboard()}
       >
-        {buttonLabel}
+        <span className="inline-flex items-center gap-1.5">
+          <Trophy className="h-4 w-4" />
+          {buttonLabel}
+        </span>
       </Button>
       <Modal
         open={open}
@@ -84,6 +94,9 @@ export function ScoreLeaderboard({
                   <tr>
                     <th scope="col" className="px-4 py-3">Yer</th>
                     <th scope="col" className="px-4 py-3">Şagird</th>
+                    {showPoints && (
+                      <th scope="col" className="px-4 py-3 text-center">Xal</th>
+                    )}
                     <th scope="col" className="px-4 py-3 text-center">İşlənib</th>
                     <th scope="col" className="px-4 py-3 text-center">Düz</th>
                     <th scope="col" className="px-4 py-3 text-center">Səhv</th>
@@ -100,9 +113,7 @@ export function ScoreLeaderboard({
                       }
                     >
                       <td className="px-4 py-3 tabular-nums">
-                        {student.rank <= 3
-                          ? ["🥇", "🥈", "🥉"][student.rank - 1]
-                          : student.rank}
+                        <RankBadge rank={student.rank} />
                       </td>
                       <th scope="row" className="px-4 py-3 text-left font-semibold">
                         {student.name}
@@ -112,6 +123,16 @@ export function ScoreLeaderboard({
                           </span>
                         )}
                       </th>
+                      {showPoints && (
+                        <td className="px-4 py-3 text-center font-black tabular-nums">
+                          {student.points ?? 0}
+                          {student.lastPoints ? (
+                            <span className="ml-1 text-xs font-bold text-success-600">
+                              +{student.lastPoints}
+                            </span>
+                          ) : null}
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-center tabular-nums">
                         {student.answered}
                       </td>

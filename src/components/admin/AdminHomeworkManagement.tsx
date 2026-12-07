@@ -360,7 +360,7 @@ function AdminHomeworkContent({
                   <ScoreLeaderboard
                     title={`${assignment.title} — skor cədvəli`}
                     description="Qrupdakı şagirdlərin işlədiyi, düzgün və səhv sualların sayı."
-                    buttonLabel="🏆 Skor cədvəli"
+                    buttonLabel="Skor cədvəli"
                     loadEntries={async () => {
                       const result = await requestJson<{
                         leaderboard: ScoreLeaderboardEntry[];

@@ -7,6 +7,7 @@ export interface SubmissionDocument extends Document {
   answer: unknown;
   isCorrect: boolean;
   isCorrectOverride?: boolean;
+  speedPoints?: number;
   submittedAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -20,6 +21,8 @@ const submissionSchema = new Schema<SubmissionDocument>(
     answer: { type: Schema.Types.Mixed, required: true },
     isCorrect: { type: Boolean, required: true, select: false },
     isCorrectOverride: { type: Boolean, select: false },
+    // Düz cavab üçün sürətə görə xal (0-1000); səhv cavabda sıralamaya 0 düşür.
+    speedPoints: { type: Number, min: 0, max: 1000, select: false },
     submittedAt: { type: Date, required: true, default: Date.now },
   },
   { timestamps: true },

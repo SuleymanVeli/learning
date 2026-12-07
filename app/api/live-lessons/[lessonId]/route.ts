@@ -12,6 +12,11 @@ import { User } from "@/src/models/User";
 import { Task, type TaskDocument } from "@/src/models/Task";
 import { Submission } from "@/src/models/Submission";
 import { sanitizeTaskContentBlocks } from "@/src/lib/task-content-html";
+import {
+  isTaskRevealed,
+  resolvePhase,
+  submissionPoints,
+} from "@/src/lib/live-game";
 
 export async function GET(
   _request: Request,
@@ -55,7 +60,10 @@ export async function GET(
   let leaderboard: {
     studentId: string;
     name: string;
+    avatar?: string;
     rank: number;
+    points: number;
+    lastPoints: number;
     answered: number;
     correct: number;
     incorrect: number;
@@ -70,10 +78,19 @@ export async function GET(
     .lean();
   if (!group) return jsonError("Canlı dərs tapılmadı.", 404);
 
-  const closedTaskIds =
+  // Sıralamaya yalnız nəticəsi açıqlanmış suallar düşür.
+  const phase = resolvePhase(lesson);
+  const activeRevealed = isTaskRevealed(lesson, lesson.activeTaskIndex);
+  const closedTaskIds = lesson.taskIds.filter(
+    (_taskId: mongoose.Types.ObjectId, index: number) =>
+      isTaskRevealed(lesson, index),
+  );
+  const lastClosedTaskId =
     lesson.status === "ended"
-      ? lesson.taskIds
-      : lesson.taskIds.slice(0, lesson.activeTaskIndex);
+      ? lesson.taskIds[lesson.taskIds.length - 1]
+      : activeRevealed
+        ? lesson.taskIds[lesson.activeTaskIndex]
+        : lesson.taskIds[lesson.activeTaskIndex - 1];
   const [students, submissions] = await Promise.all([
     User.find({
       _id: { $in: group.studentIds },
@@ -81,7 +98,7 @@ export async function GET(
       isActive: true,
       approvalStatus: "approved",
     })
-      .select("_id name")
+      .select("_id name avatar")
       .lean(),
     closedTaskIds.length
       ? Submission.find({
@@ -89,22 +106,34 @@ export async function GET(
           taskId: { $in: closedTaskIds },
           studentId: { $in: group.studentIds },
         })
-          .select("studentId +isCorrect +isCorrectOverride")
+          .select("studentId taskId +isCorrect +isCorrectOverride +speedPoints")
           .lean()
       : Promise.resolve([]),
   ]);
-  const statsByStudent = new Map<
-    string,
-    { answered: number; correct: number; incorrect: number }
-  >();
+  type Stats = {
+    points: number;
+    lastPoints: number;
+    answered: number;
+    correct: number;
+    incorrect: number;
+  };
+  const emptyStats = (): Stats => ({
+    points: 0,
+    lastPoints: 0,
+    answered: 0,
+    correct: 0,
+    incorrect: 0,
+  });
+  const statsByStudent = new Map<string, Stats>();
   for (const submission of submissions) {
     const studentId = submission.studentId.toString();
-    const stats = statsByStudent.get(studentId) ?? {
-      answered: 0,
-      correct: 0,
-      incorrect: 0,
-    };
+    const stats = statsByStudent.get(studentId) ?? emptyStats();
+    const points = submissionPoints(submission);
     stats.answered += 1;
+    stats.points += points;
+    if (lastClosedTaskId && submission.taskId.equals(lastClosedTaskId)) {
+      stats.lastPoints = points;
+    }
     if (submission.isCorrectOverride ?? submission.isCorrect) stats.correct += 1;
     else stats.incorrect += 1;
     statsByStudent.set(studentId, stats);
@@ -113,35 +142,47 @@ export async function GET(
     .map((student) => ({
       studentId: student._id.toString(),
       name: student.name,
-      ...(statsByStudent.get(student._id.toString()) ?? {
-        answered: 0,
-        correct: 0,
-        incorrect: 0,
-      }),
+      avatar: student.avatar,
+      ...(statsByStudent.get(student._id.toString()) ?? emptyStats()),
       isCurrentStudent: !isAdmin && student._id.equals(user._id),
     }))
     .sort(
       (left, right) =>
+        right.points - left.points ||
         right.correct - left.correct ||
         left.incorrect - right.incorrect ||
         left.name.localeCompare(right.name, "az"),
     );
-  let previousScore: { correct: number; incorrect: number } | null = null;
+  let previousScore: { points: number; correct: number; incorrect: number } | null =
+    null;
   let currentRank = 0;
   leaderboard = rankedStudents.map((student, index) => {
     if (
       !previousScore ||
+      student.points !== previousScore.points ||
       student.correct !== previousScore.correct ||
       student.incorrect !== previousScore.incorrect
     ) {
       currentRank = index + 1;
     }
     previousScore = {
+      points: student.points,
       correct: student.correct,
       incorrect: student.incorrect,
     };
     return { ...student, rank: currentRank };
   });
+
+  // Cari sual üçün cavab sayğacı ("12/20 cavab verdi").
+  const activeTaskId = lesson.taskIds[lesson.activeTaskIndex];
+  const answeredCount =
+    lesson.status === "live" && activeTaskId
+      ? await Submission.countDocuments({
+          lessonId: lesson._id,
+          taskId: activeTaskId,
+          studentId: { $in: group.studentIds },
+        })
+      : 0;
 
   const tasks = await Task.find({ _id: { $in: lesson.taskIds } })
     .select("title prompt contentBlocks type options iframeCode iframeHeightPx")
@@ -186,6 +227,10 @@ export async function GET(
       quizIds:
         lesson.quizIds?.map((id: mongoose.Types.ObjectId) => id.toString()) ?? [],
       status: lesson.status,
+      phase,
+      activeRevealed,
+      answeredCount,
+      totalStudents: students.length,
       hasStarted,
       activeTaskIndex: lesson.activeTaskIndex,
       durationSeconds: lesson.durationSeconds,
@@ -253,6 +298,7 @@ export async function PATCH(
     }
     const now = new Date();
     lesson.status = "live";
+    lesson.phase = "answering";
     lesson.startedAt = now;
     lesson.endsAt = new Date(
       now.getTime() + lesson.durationSeconds * 1000,
@@ -263,7 +309,10 @@ export async function PATCH(
       return jsonError("Yalnız aktiv dərsi bitirmək olar.", 409);
     }
     lesson.status = "ended";
-    lesson.endsAt = new Date();
+    lesson.phase = "podium";
+    if (!lesson.endsAt || lesson.endsAt.getTime() > Date.now()) {
+      lesson.endsAt = new Date();
+    }
   } else if (body.action === "next-task") {
     if (
       lesson.status !== "live" ||
@@ -272,6 +321,7 @@ export async function PATCH(
       return jsonError("Növbəti tapşırıq mövcud deyil.", 409);
     }
     lesson.activeTaskIndex += 1;
+    lesson.phase = "answering";
     lesson.startedAt = new Date();
     lesson.endsAt = new Date(
       lesson.startedAt.getTime() + lesson.durationSeconds * 1000,
@@ -282,6 +332,20 @@ export async function PATCH(
       return jsonError("Yalnız aktiv dərsdə cari tabı dayandırmaq olar.", 409);
     }
     lesson.endsAt = new Date();
+  } else if (body.action === "reveal") {
+    // Cavab qəbulunu bağlayır və cari sualın nəticələrini açır.
+    if (lesson.status !== "live") {
+      return jsonError("Yalnız aktiv dərsdə nəticəni göstərmək olar.", 409);
+    }
+    if (!lesson.endsAt || lesson.endsAt.getTime() > Date.now()) {
+      lesson.endsAt = new Date();
+    }
+    lesson.phase = "reveal";
+  } else if (body.action === "leaderboard") {
+    if (lesson.status !== "live" || resolvePhase(lesson) === "answering") {
+      return jsonError("Sıralama nəticə açıqlandıqdan sonra göstərilir.", 409);
+    }
+    lesson.phase = "leaderboard";
   } else if (body.action === "edit") {
     if (lesson.status === "live") {
       return jsonError("Aktiv dərsin məlumatlarını dəyişmək olmur.", 409);
@@ -317,11 +381,13 @@ export async function PATCH(
       (taskId) => new mongoose.Types.ObjectId(taskId),
     );
     lesson.activeTaskIndex = 0;
+    lesson.phase = "lobby";
   } else if (
     body.action === "reopen-student" &&
     typeof body.studentId === "string" &&
     mongoose.Types.ObjectId.isValid(body.studentId)
   ) {
+    // Nəticə açıqlandıqdan sonra da şagirdə yenidən cəhd vermək olar.
     if (lesson.status !== "live") {
       return jsonError("Yalnız aktiv dərsdə cavabı yenidən açmaq olar.", 409);
     }

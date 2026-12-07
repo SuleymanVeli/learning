@@ -965,3 +965,101 @@ body {
   background: var(--surface-muted);
   padding: 0.75rem;
 }
+
+/* ------------------------------------------------------------------
+   Oyun səhnəsi (canlı dərs, Kahoot üslubu)
+   ------------------------------------------------------------------ */
+.game-stage-bubbles span {
+  position: absolute;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 8%);
+  animation: game-float 14s ease-in-out infinite;
+}
+
+.game-stage-bubbles span:nth-child(1) { width: 220px; height: 220px; top: -60px; left: -60px; }
+.game-stage-bubbles span:nth-child(2) { width: 140px; height: 140px; top: 30%; right: -40px; animation-delay: -4s; }
+.game-stage-bubbles span:nth-child(3) { width: 90px; height: 90px; bottom: 12%; left: 8%; animation-delay: -8s; }
+.game-stage-bubbles span:nth-child(4) { width: 300px; height: 300px; bottom: -140px; right: 10%; animation-delay: -2s; }
+
+@keyframes game-float {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(18px, -24px) scale(1.06); }
+}
+
+.game-tile {
+  cursor: pointer;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+}
+
+.game-tile:disabled {
+  cursor: default;
+}
+
+.game-tile-content img {
+  border-radius: 12px;
+  background: white;
+  padding: 4px;
+}
+
+.game-question-card .task-content-html {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-stage-bubbles span {
+    animation: none;
+  }
+}
+
+/* Oyun ekranlarında tək, nazik və yarı-şəffaf scroll. */
+:root:has(.game-stage) {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 45%) #4c2a9e;
+  background: #4c2a9e;
+}
+
+:root:has(.game-stage)::-webkit-scrollbar {
+  width: 10px;
+}
+
+:root:has(.game-stage)::-webkit-scrollbar-track {
+  background: #4c2a9e;
+}
+
+:root:has(.game-stage)::-webkit-scrollbar-thumb {
+  border: 2px solid #4c2a9e;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 45%);
+}
+
+:root:has(.game-stage)::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 70%);
+}
+
+.game-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 40%) transparent;
+}
+
+.game-scroll--light {
+  scrollbar-color: rgb(100 116 139 / 45%) transparent;
+}
+
+.game-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.game-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.game-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 40%);
+}
+
+.game-scroll--light::-webkit-scrollbar-thumb {
+  background: rgb(100 116 139 / 45%);
+}

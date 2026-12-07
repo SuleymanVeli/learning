@@ -1,4 +1,5 @@
 import mongoose, { Schema, type Document, type Types } from "mongoose";
+import { LIVE_PHASES, type LivePhase } from "@/src/lib/live-game";
 
 export type LiveLessonStatus = "draft" | "live" | "ended";
 
@@ -10,6 +11,7 @@ export interface LiveLessonDocument extends Document {
   activeTaskIndex: number;
   durationSeconds: number;
   status: LiveLessonStatus;
+  phase: LivePhase;
   startedAt?: Date;
   endsAt?: Date;
   reopenedStudentIds: Types.ObjectId[];
@@ -32,6 +34,7 @@ const liveLessonSchema = new Schema<LiveLessonDocument>(
       default: "draft",
       index: true,
     },
+    phase: { type: String, enum: LIVE_PHASES, default: "lobby" },
     startedAt: { type: Date },
     endsAt: { type: Date },
     reopenedStudentIds: [{ type: Schema.Types.ObjectId, ref: "User" }],

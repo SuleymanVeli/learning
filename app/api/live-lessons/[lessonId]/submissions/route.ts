@@ -8,6 +8,11 @@ import { isCorrectAnswer, isValidAnswer } from "@/src/lib/quiz";
 import { LiveLesson } from "@/src/models/LiveLesson";
 import { Submission } from "@/src/models/Submission";
 import { Task } from "@/src/models/Task";
+import {
+  computeSpeedPoints,
+  isTaskRevealed,
+  submissionPoints,
+} from "@/src/lib/live-game";
 
 export async function GET(
   request: Request,
@@ -60,12 +65,8 @@ export async function GET(
     });
   }
 
-  const isClosed =
-    lesson.status === "ended" ||
-    (lesson.status === "live" &&
-      (lesson.activeTaskIndex !== taskIndex ||
-        !lesson.endsAt ||
-        lesson.endsAt.getTime() <= Date.now()));
+  // Düzgünlük vaxt bitəndə yox, müəllim nəticəni açanda görünür.
+  const isClosed = isTaskRevealed(lesson, taskIndex);
   const reopened =
     !isAdmin &&
     lesson.reopenedStudentIds.some((studentId: mongoose.Types.ObjectId) =>
@@ -90,7 +91,7 @@ export async function GET(
     lessonId: lesson._id,
     taskId,
   })
-    .select("+isCorrect +isCorrectOverride")
+    .select("+isCorrect +isCorrectOverride +speedPoints")
     .populate("studentId", "name email avatar")
     .lean();
   submissions.sort((left, right) => {
@@ -99,14 +100,20 @@ export async function GET(
         Number(right.isCorrectOverride ?? right.isCorrect) -
         Number(left.isCorrectOverride ?? left.isCorrect);
       if (correctness) return correctness;
+      const points =
+        submissionPoints(right) - submissionPoints(left);
+      if (points) return points;
     }
     return left.submittedAt.getTime() - right.submittedAt.getTime();
   });
   return Response.json({
-    submissions: submissions.map((submission) => ({
+    submissions: submissions.map(({ speedPoints, ...submission }) => ({
       ...submission,
       isCorrect: isClosed
         ? (submission.isCorrectOverride ?? submission.isCorrect)
+        : undefined,
+      points: isClosed
+        ? submissionPoints({ ...submission, speedPoints })
         : undefined,
       ...(isAdmin
         ? {
@@ -264,6 +271,7 @@ export async function POST(
       _id: lesson._id,
       status: "live",
       activeTaskIndex: lesson.activeTaskIndex,
+      phase: { $nin: ["reveal", "leaderboard"] },
       endsAt: { $gt: new Date() },
     });
     if (!stillAcceptingAnswers) {
@@ -271,10 +279,16 @@ export async function POST(
     }
   }
 
+  const submittedAt = new Date();
   const submissionData = {
     answer: body.answer,
     isCorrect: isCorrectAnswer(body.answer, task.correctAnswer, task.type),
-    submittedAt: new Date(),
+    speedPoints: computeSpeedPoints(
+      lesson.startedAt,
+      lesson.durationSeconds,
+      submittedAt,
+    ),
+    submittedAt,
   };
 
   if (previousSubmission) {
